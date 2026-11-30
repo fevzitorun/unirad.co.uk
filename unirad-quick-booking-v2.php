@@ -1932,7 +1932,7 @@ class Unirad_Quick_Booking_V2 {
         <div class="uqb-pay-amount" id="uqbFullAmt">&#163;290</div>
       </label>
 
-      <label class="uqb-pay-card" id="uqbPayCb">
+      <label class="uqb-pay-card" id="uqbPayCb" style="display:none">
         <input type="radio" name="uqb_pay" value="callback" style="display:none">
         <div class="uqb-pay-radio"></div>
         <div style="flex:1">
@@ -2234,7 +2234,7 @@ function checkSafetyCallback(){
   if(flagged){
     S.payMode="callback";
     qq(".uqb-pay-card").forEach(function(c){c.classList.remove("uqb-pay-card--on");});
-    var cb=q("#uqbPayCb");if(cb){cb.classList.add("uqb-pay-card--on");var r=cb.querySelector("input[type=\"radio\"]");if(r)r.checked=true;}
+    var cb=q("#uqbPayCb");if(cb){cb.style.display="";cb.classList.add("uqb-pay-card--on");var r=cb.querySelector("input[type=\"radio\"]");if(r)r.checked=true;}
     // disable pay options
     var pf=q("#uqbPayFull");if(pf){pf.style.opacity="0.4";pf.style.pointerEvents="none";}
     var note=q("#uqbSafetyNote");
@@ -2249,6 +2249,12 @@ function checkSafetyCallback(){
     // re-enable
     var pf=q("#uqbPayFull");if(pf){pf.style.opacity="";pf.style.pointerEvents="";}
     var n=q("#uqbSafetyNote");if(n)n.remove();
+    // Request Callback sadece klinik inceleme gereken taramalarda gorunur (30 Kas 2026)
+    if(!q("#uqbCbOnlyNote")){
+      var cbh=q("#uqbPayCb");if(cbh){cbh.style.display="none";cbh.classList.remove("uqb-pay-card--on");}
+      if(S.payMode==="callback"){S.payMode="full";var pf3=q("#uqbPayFull");if(pf3){pf3.classList.add("uqb-pay-card--on");var r3=pf3.querySelector("input[type=\"radio\"]");if(r3)r3.checked=true;}}
+      updateConfirmBtn();
+    }
   }
 }
 function updateConfirmBtn(){
@@ -2381,7 +2387,7 @@ function init(){
       S.payMode="callback";
       // Hide "Pay in Full", show only "Request Callback"
       var pf=q("#uqbPayFull");if(pf)pf.style.display="none";
-      var cb=q("#uqbPayCb");if(cb){cb.classList.add("uqb-pay-card--on");var r=cb.querySelector("input[type=\"radio\"]");if(r)r.checked=true;}
+      var cb=q("#uqbPayCb");if(cb){cb.style.display="";cb.classList.add("uqb-pay-card--on");var r=cb.querySelector("input[type=\"radio\"]");if(r)r.checked=true;}
       // Show note above pay grid
       var pg=q("#uqbPayGrid");
       if(pg&&!q("#uqbCbOnlyNote")){
@@ -2613,7 +2619,7 @@ document.addEventListener("uqb:preselect", function(e) {
         $leads = $wpdb->get_results(
             "SELECT * FROM {$table}
              WHERE status = 'pending' AND recovery_sent = 0
-               AND created_at < DATE_SUB(NOW(), INTERVAL 60 MINUTE)
+               AND created_at < DATE_SUB(NOW(), INTERVAL 30 MINUTE)
                AND scan_type NOT LIKE '%Callback%'
              LIMIT 20"
         );
@@ -2624,38 +2630,35 @@ document.addEventListener("uqb:preselect", function(e) {
             $first_name = $parts[0] ?: 'there';
             $price_str  = $lead->scan_price ? ' (' . $lead->scan_price . ')' : '';
             // A/B test: rotate subject line by lead ID (even = control, odd = urgency)
-            $ab_variant = (int) $lead->id % 2;
-            $subject = ( $ab_variant === 0 )
-                ? 'Complete your ' . $lead->scan_type . ' booking — Unirad Glasgow'
-                : 'URGENT: Your priority MRI slot is expiring soon ⏰';
-
+            $ab_variant = 0;
+            // 30 Kas 2026: Request Callback kaldirildi. Odeme adimina gelip odemeyen hasta:
+            // (1) klinige bildirim, (2) hastaya "ekibimiz sizi arayacak" e-postasi.
+            $subject = 'Your ' . $lead->scan_type . ' booking — our team will call you';
             $b  = '<div style="font-family:Arial,sans-serif;font-size:14px;color:#0d1f3c;max-width:560px">';
-            $b .= '<div style="background:#00a896;padding:18px 20px">';
-            $b .= '<div style="color:#fff;font-size:18px;font-weight:bold">Unirad Private MRI</div>';
-            $b .= '<div style="color:#d0f5f0;font-size:11px;margin-top:3px">Glasgow &middot; unirad.co.uk</div>';
-            $b .= '</div>';
+            $b .= '<div style="background:#00a896;padding:18px 20px"><div style="color:#fff;font-size:18px;font-weight:bold">Unirad Private MRI</div><div style="color:#d0f5f0;font-size:11px;margin-top:3px">Glasgow &middot; unirad.co.uk</div></div>';
             $b .= '<div style="padding:22px">';
             $b .= '<p style="margin:0 0 14px">Hi <strong>' . esc_html( $first_name ) . '</strong>,</p>';
-            $b .= '<p style="margin:0 0 16px">We noticed you started booking a <strong>' . esc_html( $lead->scan_type ) . '</strong>' . esc_html( $price_str ) . ' — did something get in the way?</p>';
-            $b .= '<div style="background:#f0fdfa;border-left:4px solid #00a896;padding:14px 16px;margin-bottom:20px;border-radius:0 6px 6px 0">';
-            $b .= '<p style="margin:0 0 8px;font-weight:bold;color:#065f46">Your slot is waiting — appointments available this week:</p>';
-            $b .= '<ul style="margin:0;padding-left:18px;font-size:13px;color:#374151;line-height:2.2">';
-            $b .= '<li>Self-referral available for selected scans — our clinical team assesses your suitability before booking</li>';
-            $b .= '<li>Radiologist report within 5 working days</li>';
-            $b .= '<li>Secure online payment — Apple Pay &amp; Google Pay accepted</li>';
-            $b .= '</ul>';
-            $b .= '</div>';
-            $btn_price = $lead->scan_price ? $lead->scan_price : '£290';
-            $b .= '<p style="margin:0 0 10px;font-size:13px;color:#b91c1c;font-weight:bold">&#9200; Only 3 appointment slots remaining this week in Glasgow.</p>';
-            $b .= '<a href="https://unirad.co.uk/book-your-scan/" style="display:inline-block;background:#00a896;color:#fff;padding:14px 28px;border-radius:8px;text-decoration:none;font-weight:bold;font-size:14px">Claim Your Priority Slot &mdash; ' . esc_html( $btn_price ) . ' (No Hidden Fees) &rarr;</a>';
-            $b .= '<p style="margin:20px 0 4px;font-size:13px;color:#555">Prefer to speak to someone? Call us:</p>';
-            $b .= '<p style="margin:0;font-size:15px;font-weight:bold">0141 846 9116</p>';
-            $b .= '</div>';
-            $b .= '<div style="background:#f7f9fc;padding:10px 22px;font-size:11px;color:#9aadbe;border-top:1px solid #dce4ef">';
-            $b .= 'Unirad Private MRI Glasgow | Est-Health Ltd. | <a href="https://unirad.co.uk" style="color:#9aadbe">unirad.co.uk</a>';
-            $b .= '</div></div>';
+            $b .= '<p style="margin:0 0 14px">We noticed you started booking a <strong>' . esc_html( $lead->scan_type ) . '</strong>' . esc_html( $price_str ) . ' but the booking was not completed, so no appointment has been reserved yet.</p>';
+            $b .= '<p style="margin:0 0 14px">A member of our team will <strong>call you today</strong> (or on the next working day if it is outside our opening hours) to help you complete your booking and answer any questions &mdash; for example if you would prefer to pay at the clinic or need help choosing a time.</p>';
+            $b .= '<p style="margin:0 0 18px">If you would rather finish now, you can book and pay securely online:</p>';
+            $b .= '<a href="https://unirad.co.uk/booking/" style="display:inline-block;background:#00a896;color:#fff;padding:13px 26px;border-radius:8px;text-decoration:none;font-weight:bold">Complete my booking &rarr;</a>';
+            $b .= '<p style="margin:20px 0 4px;font-size:13px;color:#555">Prefer to call us?</p><p style="margin:0;font-size:15px;font-weight:bold">0141 846 9116</p>';
+            $b .= '</div><div style="background:#f7f9fc;padding:10px 22px;font-size:11px;color:#9aadbe;border-top:1px solid #dce4ef">Unirad Private MRI Glasgow | Est-Health Ltd. | <a href="https://unirad.co.uk" style="color:#9aadbe">unirad.co.uk</a></div></div>';
 
             self::brevo_send( $lead->email, $lead->name, $subject, $b );
+
+            // Klinik bildirimi
+            $c  = '<div style="font-family:Arial,sans-serif;font-size:14px;color:#0d1f3c;max-width:560px">';
+            $c .= '<div style="background:#b45309;padding:16px 20px"><div style="color:#fff;font-size:17px;font-weight:bold">Unpaid booking — please call patient</div></div><div style="padding:18px 20px">';
+            $c .= '<p style="margin:0 0 12px">This patient reached the payment step but did not complete payment. They have been told our team will call them today.</p>';
+            $c .= uqb_row( 'Name', $lead->name );
+            $c .= uqb_row( 'Phone', $lead->phone );
+            $c .= uqb_row( 'Email', $lead->email );
+            $c .= uqb_row( 'Scan', $lead->scan_type );
+            $c .= uqb_row( 'Price', $lead->scan_price );
+            $c .= uqb_row( 'Started at', $lead->created_at );
+            $c .= '<p style="margin:14px 0 0;font-size:12px;color:#6b7280">Tip: ask why they did not pay (e.g. prefer to pay at clinic, price, time slot, questions).</p></div></div>';
+            self::brevo_send( UQB_NOTIFY_EMAIL, 'Unirad Team', 'Unpaid booking: ' . $lead->name . ' - ' . $lead->scan_type, $c );
 
             $update_data   = array( 'recovery_sent' => 1 );
             $update_format = array( '%d' );
