@@ -225,6 +225,7 @@ class Unirad_Quick_Booking_V2 {
         add_action( 'wp_ajax_unirad_qb2_claustro_hold',      array( __CLASS__, 'ajax_claustro_hold' ) );
         add_action( 'wp_ajax_nopriv_unirad_qb2_claustro_hold', array( __CLASS__, 'ajax_claustro_hold' ) );
         add_action( 'wp_ajax_uqb_get_custom_titles',          array( __CLASS__, 'ajax_get_custom_titles' ) );
+        add_action( 'template_redirect',                   array( __CLASS__, 'implant_upload_page' ) );
         add_action( 'uqb_abandoned_recovery_cron',         array( __CLASS__, 'send_abandoned_recovery_emails' ) );
         if ( ! wp_next_scheduled( 'uqb_abandoned_recovery_cron' ) ) {
             wp_schedule_event( time(), 'hourly', 'uqb_abandoned_recovery_cron' );
@@ -298,6 +299,7 @@ class Unirad_Quick_Booking_V2 {
         $fields = array(
             'gp_file'   => 'Referral Letter',
             'prev_file' => 'Previous Scan / Report',
+            'implant_file' => 'Implant MRI Safety Document',
         );
         $mimes = array(
             'pdf'      => 'application/pdf',
@@ -764,6 +766,11 @@ class Unirad_Quick_Booking_V2 {
             $p .= '<div style="padding:20px">';
             $p .= '<p style="margin:0 0 14px">Dear <strong>' . esc_html($pt['title'] . ' ' . $pt['first']) . '</strong>,</p>';
             $p .= '<p style="margin:0 0 14px">Thank you for your enquiry about <strong>' . esc_html($scan) . '</strong>. We have received your callback request and a member of our team will be in touch shortly to arrange your appointment.</p>';
+            // Metal implant var ve belge yuklenmediyse: sonradan yukleme linki (30 Kas 2026)
+            if ( isset( $sq['sq_metal_body'] ) && $sq['sq_metal_body'] === 'Yes' && ! in_array( 'Implant MRI Safety Document', wp_list_pluck( (array) $files, 'label' ), true ) ) {
+                $up_url = self::implant_upload_link( $full, $pt['email'], $scan );
+                $p .= '<div style="background:#fff8ed;border-left:4px solid #f0c040;padding:12px 14px;margin-bottom:16px"><strong>Implant MRI safety document</strong><br>As you have metal in your body, please upload the MRI safety document for your implant (usually available from the hospital where you had your surgery) using the secure link below. This helps our clinical team review your booking faster.<br><a href="' . esc_url( $up_url ) . '" style="display:inline-block;margin-top:10px;background:#00a896;color:#fff;padding:10px 20px;border-radius:6px;text-decoration:none;font-weight:bold">Upload document &rarr;</a></div>';
+            }
             $p .= '<div style="background:#f0fdfa;border-left:4px solid #00a896;padding:12px 14px;margin-bottom:16px">';
             $p .= '<div style="margin-bottom:6px"><strong>Scan:</strong> ' . esc_html($scan) . '</div>';
             $p .= '<div><strong>Payment:</strong> No payment required at this stage</div>';
@@ -1836,6 +1843,12 @@ class Unirad_Quick_Booking_V2 {
         <span class="uqb-sq-q">Do you have any metal in your body from surgery or injury?</span>
         <div class="uqb-yn"><label><input type="radio" name="sq_metal_body" value="No"> No</label><label><input type="radio" name="sq_metal_body" value="Yes"> Yes</label></div>
       </div>
+      <div id="uqb-implant-doc-row" style="display:none;background:#fff8ed;border:1px solid #f0c040;border-radius:8px;padding:10px;margin-bottom:6px;font-size:12px;color:#5b4a1a">
+        <strong>Implant MRI safety document (optional)</strong><br>
+        If you have a document from your surgeon/hospital confirming your implant is MRI safe (MR Conditional), please upload it here. It helps our clinical team review your booking faster.<br>
+        <input type="file" id="implant_file" accept=".pdf,.jpg,.jpeg,.png,.doc,.docx" style="margin-top:6px"><br>
+        <span style="color:#8a6d1f">Don&#39;t have it with you? No problem &mdash; we will email you a secure link to upload it later.</span>
+      </div>
       <div class="uqb-sq-row uqb-sq-row--highlight">
         <span class="uqb-sq-q">Do you experience claustrophobia or significant anxiety in enclosed spaces?</span>
         <div class="uqb-yn uqb-yn--three">
@@ -2318,6 +2331,7 @@ function doCallback(){
   Object.keys(pt).forEach(function(k){body.append("pt_"+k,pt[k]);});
   Object.keys(sq).forEach(function(k){body.append(k,sq[k]);});
   var gfi2=q("#gp_file");if(pt.referral==="gp"&&gfi2&&gfi2.files&&gfi2.files[0])body.append("gp_file",gfi2.files[0]);
+  var ifi=q("#implant_file");if(ifi&&ifi.files&&ifi.files[0])body.append("implant_file",ifi.files[0]);
   var pfi2=q("#prev_file");if(pfi2&&pfi2.files&&pfi2.files[0])body.append("prev_file",pfi2.files[0]);
   fetch(AJAX,{method:"POST",body:body})
   .then(function(r){return r.json();})
@@ -2335,6 +2349,7 @@ function doCheckout(){
   Object.keys(sq).forEach(function(k){body.append(k,sq[k]);});
   var fi=q("#gp_file");if(fi&&fi.files&&fi.files[0])body.append("gp_file",fi.files[0]);
   var pfi3=q("#prev_file");if(pfi3&&pfi3.files&&pfi3.files[0])body.append("prev_file",pfi3.files[0]);
+  var ifi3=q("#implant_file");if(ifi3&&ifi3.files&&ifi3.files[0])body.append("implant_file",ifi3.files[0]);
   fetch(AJAX,{method:"POST",body:body})
   .then(function(r){return r.json();})
   .then(function(data){if(data.success){window.location.href=data.data.redirect;}else{document.getElementById("uqbLoading").style.display="none";alert((data.data&&data.data.msg)||"Something went wrong. Please try again.");}})
@@ -2441,7 +2456,7 @@ function init(){
     pua.addEventListener("click",function(){pfi.click();});
     pfi.addEventListener("change",function(){if(pfi.files&&pfi.files[0]){q("#uqbPrevUploadInner").style.display="none";var ch=q("#uqbPrevFileChosen");ch.style.display="block";ch.innerHTML="\u2705 "+pfi.files[0].name;}});
   }
-  ROOT.querySelectorAll("[name=\"sq_metal_body\"]").forEach(function(r){r.addEventListener("change",function(){checkSafetyCallback();});});
+  ROOT.querySelectorAll("[name=\"sq_metal_body\"]").forEach(function(r){r.addEventListener("change",function(){var ir=q("#uqb-implant-doc-row");if(ir)ir.style.display=(this.value==="Yes")?"block":"none";checkSafetyCallback();});});
   ROOT.querySelectorAll("[name=\"pt_ref\"]").forEach(function(r){r.addEventListener("change",function(){var row=q("#uqb-gp-row");var c=ROOT.querySelector("[name=\"pt_ref\"]:checked");if(row)row.style.display=(c&&c.value==="gp")?"block":"none";});});
   var ua=q("#uqbUploadArea"),fi=q("#gp_file");
   if(ua&&fi){
@@ -2608,6 +2623,50 @@ document.addEventListener("uqb:preselect", function(e) {
             'name'      => '',
             'scan_type' => $scan_label,
         ] );
+    }
+
+    // ── Implant MRI safety document: later-upload link (30 Kas 2026) ──
+    public static function implant_upload_link( $name, $email, $scan ) {
+        $token = bin2hex( random_bytes( 20 ) );
+        add_option( 'uqb_doc_' . $token, array( 'name' => $name, 'email' => $email, 'scan' => $scan, 'created' => time() ), '', 'no' );
+        return add_query_arg( 'uqb_doc', $token, home_url( '/' ) );
+    }
+
+    public static function implant_upload_page() {
+        if ( empty( $_GET['uqb_doc'] ) ) return;
+        $token = preg_replace( '/[^a-f0-9]/', '', (string) $_GET['uqb_doc'] );
+        $rec   = $token ? get_option( 'uqb_doc_' . $token ) : false;
+        $valid = is_array( $rec ) && ( time() - (int) $rec['created'] ) < 60 * DAY_IN_SECONDS;
+        $msg   = '';
+        if ( $valid && 'POST' === $_SERVER['REQUEST_METHOD'] && isset( $_POST['uqb_doc_nonce'] ) && wp_verify_nonce( $_POST['uqb_doc_nonce'], 'uqb_doc_' . $token ) ) {
+            $files = self::collect_uploads();
+            if ( $files ) {
+                $h  = '<div style="font-family:Arial,sans-serif;font-size:14px;color:#0d1f3c;max-width:560px"><div style="background:#0d1f3c;padding:16px 20px;color:#fff;font-size:17px;font-weight:bold">Implant MRI safety document uploaded</div><div style="padding:18px 20px">';
+                $h .= uqb_row( 'Patient', $rec['name'] ) . uqb_row( 'Email', $rec['email'] ) . uqb_row( 'Scan', $rec['scan'] );
+                $h .= '<p style="margin:14px 0 0">The document is attached. Please complete the clinical review.</p></div></div>';
+                self::brevo_send( UQB_NOTIFY_EMAIL, 'Unirad Team', 'Implant document: ' . $rec['name'] . ' - ' . $rec['scan'], $h, $files );
+                $msg = '<p style="background:#f0fdfa;border-left:4px solid #00a896;padding:12px">Thank you &mdash; your document has been received. Our clinical team will review it and contact you.</p>';
+            } else {
+                $msg = '<p style="background:#fef2f2;border-left:4px solid #ef4444;padding:12px">Please choose a PDF, JPG, PNG or Word file (max 10MB) and try again.</p>';
+            }
+        }
+        nocache_headers();
+        status_header( 200 );
+        echo '<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Upload document | Unirad</title></head>';
+        echo '<body style="margin:0;background:#f7f9fc;font-family:Arial,sans-serif;color:#0d1f3c"><div style="max-width:520px;margin:40px auto;padding:0 16px"><div style="background:#fff;border:1px solid #dce4ef;border-radius:10px;overflow:hidden">';
+        echo '<div style="background:#00a896;padding:18px 20px;color:#fff;font-size:18px;font-weight:bold">Unirad Private MRI</div><div style="padding:22px">';
+        if ( ! $valid ) {
+            echo '<p>This upload link is invalid or has expired. Please call us on <strong>0141 846 9116</strong> or reply to our email.</p>';
+        } else {
+            echo '<h2 style="font-size:18px;margin:0 0 10px">Upload your implant MRI safety document</h2>';
+            echo '<p style="font-size:14px;margin:0 0 14px">Hi ' . esc_html( $rec['name'] ) . ', please upload the document confirming your implant is MRI safe (for your ' . esc_html( $rec['scan'] ) . ').</p>' . $msg;
+            echo '<form method="post" enctype="multipart/form-data">' . wp_nonce_field( 'uqb_doc_' . $token, 'uqb_doc_nonce', true, false );
+            echo '<input type="file" name="implant_file" accept=".pdf,.jpg,.jpeg,.png,.doc,.docx" required style="display:block;margin:0 0 14px">';
+            echo '<button type="submit" style="background:#00a896;color:#fff;border:0;padding:12px 24px;border-radius:8px;font-weight:bold;font-size:14px;cursor:pointer">Upload document</button></form>';
+            echo '<p style="font-size:12px;color:#6b7280;margin:16px 0 0">You can use this link again if you have more than one document.</p>';
+        }
+        echo '</div></div></div></body></html>';
+        exit;
     }
 
     // Cron: runs every hour, sends recovery email to leads 60+ min old that haven't converted
